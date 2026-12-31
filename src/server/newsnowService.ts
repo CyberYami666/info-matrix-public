@@ -278,12 +278,16 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
           if (res.ok) {
             const xml = await res.text();
             const entries = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
-            return entries.slice(0, 15).map((chunk, idx) => {
+            return entries.slice(0, 60).map((chunk, idx) => {
               const titleRaw = chunk.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '';
               const linkRaw = chunk.match(/<link>([\s\S]*?)<\/link>/)?.[1] || '';
               const dateRaw = chunk.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || '';
               const cleanup = (v: string) => v.replace(/<!\[CDATA\[|\]\]>/g, '').trim();
-              const title = cleanHtmlText(cleanup(titleRaw)).replace(/\s+-\s+36氪$/, '').trim();
+              const title = cleanHtmlText(cleanup(titleRaw))
+                .replace(/\s+-\s+(36Kr|36氪|eu\.36kr\.com|36kr\.com|36Kr\.com).*$/i, '')
+                .trim();
+              if (!title || !/[\u4e00-\u9fff]/.test(title)) return null;
+              if (/请完成下列验证|拖动.*拼图|预约直播|36氪_让一部分人先看到未来|^36\s+36kr/i.test(title)) return null;
               const parsed = dateRaw ? new Date(cleanup(dateRaw)) : new Date();
               const ts = isNaN(parsed.getTime()) ? Date.now() : parsed.getTime();
               return {
@@ -299,7 +303,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
                 sourceName: meta.name,
                 category: meta.category,
               };
-            }).filter(it => Boolean(it.title));
+            }).filter(it => Boolean(it && it.title)).slice(0, 15);
           }
         } catch {
           // ignore and let the caller show no source items
