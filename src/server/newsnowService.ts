@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 // Real-Time News Aggregation Service
 // Integrates 12+ real-time news sources across finance, tech, and world affairs with full title and substantive summary/abstract
 
@@ -206,14 +207,15 @@ export async function fetchNewsNowSourceData(sourceId: string): Promise<NewsNowI
     icon: '📡',
   };
 
-  // Tier 1: If custom upstream API endpoint is configured, try it first
-  if (process.env.NEWSNOW_API_ENDPOINT) {
+  // Tier 1: public NewsNow aggregator (override with NEWSNOW_API_ENDPOINT)
+  const newsNowEndpoint = process.env.NEWSNOW_API_ENDPOINT || 'https://newsnow.busiyi.world';
+  if (newsNowEndpoint) {
     try {
-      const primaryUrl = `${process.env.NEWSNOW_API_ENDPOINT}/api/s?id=${encodeURIComponent(sourceId)}&latest`;
+      const primaryUrl = `${newsNowEndpoint}/api/s?id=${encodeURIComponent(sourceId)}&latest`;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 4000);
 
-      const res = await fetch(primaryUrl, {
+      const res = await fetchWithTimeout(primaryUrl, {
         signal: controller.signal,
         headers: {
           'Accept': 'application/json, text/plain, */*',
@@ -229,14 +231,18 @@ export async function fetchNewsNowSourceData(sourceId: string): Promise<NewsNowI
           const mapped = rawList.slice(0, 15).map((item: any, idx: number) => {
             const cleanTitle = cleanHtmlText(item.title || item.name || '');
             const cleanDesc = cleanHtmlText(item.description || item.desc || item.summary || item.snippet || item.content || '');
+            const rawTime = item.pubDate || item.time;
+            const pubDate = rawTime
+              ? (typeof rawTime === 'number' ? new Date(rawTime).toISOString() : String(rawTime))
+              : new Date().toISOString();
             return {
               id: `news-${sourceId}-${item.id || idx}`,
               title: cleanTitle,
               description: cleanDesc || undefined,
               summary: cleanDesc || undefined,
-              url: item.url || item.link || meta.officialUrl,
-              pubDate: item.pubDate || item.time || new Date().toISOString(),
-              timeAgo: formatTimeAgo(item.pubDate || item.time),
+              url: item.url || item.mobileUrl || item.link || meta.officialUrl,
+              pubDate,
+              timeAgo: formatTimeAgo(rawTime),
               heat: item.heat ? String(item.heat) : (idx === 0 ? '置顶' : '实时'),
               sourceId,
               sourceName: meta.name,
@@ -263,10 +269,48 @@ export async function fetchNewsNowSourceData(sourceId: string): Promise<NewsNowI
 async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMeta): Promise<NewsNowItem[]> {
   try {
     switch (sourceId) {
+      case '36kr': {
+        // 36kr blocks direct access from overseas hosts; read its headlines via Google News RSS.
+        try {
+          const res = await fetchWithTimeout('https://news.google.com/rss/search?q=site:36kr.com&hl=zh-CN&gl=CN&ceid=CN:zh-Hans', {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+          });
+          if (res.ok) {
+            const xml = await res.text();
+            const entries = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+            return entries.slice(0, 15).map((chunk, idx) => {
+              const titleRaw = chunk.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '';
+              const linkRaw = chunk.match(/<link>([\s\S]*?)<\/link>/)?.[1] || '';
+              const dateRaw = chunk.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || '';
+              const cleanup = (v: string) => v.replace(/<!\[CDATA\[|\]\]>/g, '').trim();
+              const title = cleanHtmlText(cleanup(titleRaw)).replace(/\s+-\s+36氪$/, '').trim();
+              const parsed = dateRaw ? new Date(cleanup(dateRaw)) : new Date();
+              const ts = isNaN(parsed.getTime()) ? Date.now() : parsed.getTime();
+              return {
+                id: `36kr-gnews-${idx}`,
+                title,
+                description: undefined,
+                summary: undefined,
+                url: cleanup(linkRaw) || meta.officialUrl,
+                pubDate: new Date(ts).toISOString(),
+                timeAgo: formatTimeAgo(ts),
+                heat: idx < 3 ? '热门' : '实时',
+                sourceId,
+                sourceName: meta.name,
+                category: meta.category,
+              };
+            }).filter(it => Boolean(it.title));
+          }
+        } catch {
+          // ignore and let the caller show no source items
+        }
+        break;
+      }
+
       case 'cls': {
         // Direct financial telegraph live: Wallstreetcn a-stock & Sina 7x24 fallback
         try {
-          const res = await fetch('https://api-prod.wallstreetcn.com/apiv1/content/lives?channel=a-stock-channel&limit=15', {
+          const res = await fetchWithTimeout('https://api-prod.wallstreetcn.com/apiv1/content/lives?channel=a-stock-channel&limit=15', {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
           });
           if (res.ok) {
@@ -298,7 +342,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
         }
 
         try {
-          const sinaRes = await fetch('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=15&zhibo_id=152');
+          const sinaRes = await fetchWithTimeout('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=15&zhibo_id=152');
           if (sinaRes.ok) {
             const sinaData = await sinaRes.json();
             const list = sinaData?.result?.data?.feed?.list || [];
@@ -331,7 +375,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'wallstreetcn': {
         try {
-          const res = await fetch('https://api-prod.wallstreetcn.com/apiv1/content/lives?channel=global-channel&limit=15', {
+          const res = await fetchWithTimeout('https://api-prod.wallstreetcn.com/apiv1/content/lives?channel=global-channel&limit=15', {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
           });
           if (res.ok) {
@@ -365,7 +409,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'jin10': {
         try {
-          const sinaRes = await fetch('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=15&zhibo_id=152');
+          const sinaRes = await fetchWithTimeout('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=15&zhibo_id=152');
           if (sinaRes.ok) {
             const sinaData = await sinaRes.json();
             const list = sinaData?.result?.data?.feed?.list || [];
@@ -397,7 +441,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case '36kr': {
         try {
-          const res = await fetch('https://36kr.com/feed');
+          const res = await fetchWithTimeout('https://36kr.com/feed');
           if (res.ok) {
             const xml = await res.text();
             const itemRegex = /<item>[\s\S]*?<\/item>/g;
@@ -433,7 +477,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'hackernews': {
         try {
-          const res = await fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=12');
+          const res = await fetchWithTimeout('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=12');
           if (res.ok) {
             const data = await res.json();
             return (data.hits || []).map((h: any, idx: number) => {
@@ -462,7 +506,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'github': {
         try {
-          const res = await fetch('https://api.github.com/search/repositories?q=stars:>1000+pushed:>2026-09-01&sort=updated&order=desc&per_page=12', {
+          const res = await fetchWithTimeout('https://api.github.com/search/repositories?q=stars:>1000+pushed:>2026-09-01&sort=updated&order=desc&per_page=12', {
             headers: { 'User-Agent': 'InfoMatrix-NewsNow' },
           });
           if (res.ok) {
@@ -489,7 +533,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'weibo': {
         try {
-          const res = await fetch('https://weibo.com/ajax/side/hotSearch');
+          const res = await fetchWithTimeout('https://weibo.com/ajax/side/hotSearch');
           if (res.ok) {
             const data = await res.json();
             const realtime = data?.data?.realtime || [];
@@ -523,7 +567,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'zhihu': {
         try {
-          const res = await fetch('https://www.zhihu.com/api/v3/feed/topstory/hot-lists/total?limit=12', {
+          const res = await fetchWithTimeout('https://www.zhihu.com/api/v3/feed/topstory/hot-lists/total?limit=12', {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
           });
           if (res.ok) {
@@ -558,7 +602,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'thepaper': {
         try {
-          const res = await fetch('https://api.thepaper.cn/v8/www/home/hotnews');
+          const res = await fetchWithTimeout('https://api.thepaper.cn/v8/www/home/hotnews');
           if (res.ok) {
             const data = await res.json();
             const list = data?.data?.hotNews || data?.data?.list || [];
@@ -590,7 +634,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'zaobao': {
         try {
-          const res = await fetch('https://www.zaobao.com/rss/realtime/world');
+          const res = await fetchWithTimeout('https://www.zaobao.com/rss/realtime/world');
           if (res.ok) {
             const xml = await res.text();
             const itemRegex = /<item>[\s\S]*?<\/item>/g;
