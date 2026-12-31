@@ -9,8 +9,9 @@ import {
   fetchRealFearAndGreed,
   fetchRealBinanceFundingRate,
   RealNewsItem,
+  fetchRealGoogleNews,
+  fetchRealWallstreetcnRss,
 } from './realDataService';
-import { fetchNewsNowSourceData } from './newsnowService';
 
 // Format helper
 function getNowFormatted() {
@@ -133,7 +134,7 @@ export async function buildRealDailyBriefing(channel: ChannelId, keywords: strin
     if (channel === 'crypto') {
       const [cryptos, krNews] = await Promise.all([
         fetchRealCryptoQuotes(),
-        fetchReal36KrNews(),
+        fetchRealGoogleNews('business'),
       ]);
       let idx = 1;
       for (const c of cryptos) {
@@ -165,7 +166,7 @@ export async function buildRealDailyBriefing(channel: ChannelId, keywords: strin
       const [hnNews, ghTrending, krNews] = await Promise.all([
         fetchRealHackerNews('AI'),
         fetchRealGitHubTrending(),
-        fetchReal36KrNews(),
+        fetchRealGoogleNews('technology'),
       ]);
       let idx = 1;
       const relevantKr = krNews.filter(n => /AI|模型|算力|开源|芯片|半导体|硬件|智能|机器人|科技/i.test(n.title + n.content)).slice(0, 5);
@@ -179,38 +180,11 @@ export async function buildRealDailyBriefing(channel: ChannelId, keywords: strin
         items.push(transformToNewsItem(g, idx++, '开源大模型'));
       }
     } else if (channel === 'sports') {
-      const [weiboNews, zhihuNews, paperNews] = await Promise.all([
-        fetchNewsNowSourceData('weibo'),
-        fetchNewsNowSourceData('zhihu'),
-        fetchNewsNowSourceData('thepaper'),
-      ]);
+      const sportsNews = await fetchRealGoogleNews('sports');
       let idx = 1;
-      // Filter any sports news from real streams
-      const realSports = [...weiboNews, ...zhihuNews, ...paperNews].filter(n =>
-        /足球|篮球|NBA|欧冠|英超|皇马|巴萨|曼城|阿森纳|拜仁|国乒|羽毛球|网球|F1|田径|奥运|亚冠|中超|体坛/i.test(n.title)
-      );
-      for (const s of realSports.slice(0, 5)) {
-        items.push({
-          id: s.id,
-          index: idx++,
-          category: '体坛焦点',
-          title: s.title,
-          content: s.title,
-          aiComment: '【实时体坛热点】直通全网一线赛事动态。',
-          source: s.sourceName,
-          importance: 'high',
-          tags: ['体坛热点', '赛事速递'],
-          deepDive: {
-            summary: s.title,
-            context: '本条体坛快讯由全网实时热榜监测抓取。',
-            impact: '引发全球及全国体育迷与各大竞技积分榜广泛关注。',
-            outlook: '关注后续淘汰赛对阵及积分排位变动。',
-            stakeholders: ['赛事俱乐部', '球员与教练组', '球迷群体'],
-            actionableAdvice: '持续关注后续赛程与首发阵容名单。',
-          },
-        });
+      for (const sport of sportsNews.slice(0, 10)) {
+        items.push(transformToNewsItem(sport, idx++, '体坛焦点'));
       }
-
     } else if (channel === 'dev') {
       const [hnNews, ghTrending] = await Promise.all([
         fetchRealHackerNews(''),
@@ -224,56 +198,18 @@ export async function buildRealDailyBriefing(channel: ChannelId, keywords: strin
         items.push(transformToNewsItem(g, idx++, '开源热榜'));
       }
     } else if (channel === 'finance') {
-      const [clsNews, wcnNews, mwNews, stockQuotes] = await Promise.all([
-        fetchNewsNowSourceData('cls'),
-        fetchNewsNowSourceData('wallstreetcn'),
+      const [bizNews, wscnNews, mwNews, stockQuotes] = await Promise.all([
+        fetchRealGoogleNews('business'),
+        fetchRealWallstreetcnRss(),
         fetchRealMarketWatchNews(),
         fetchRealStockQuotes(),
       ]);
       let idx = 1;
-      // CLS
-      for (const c of clsNews.slice(0, 4)) {
-        const summaryText = c.description || c.summary || c.title;
-        items.push({
-          id: c.id,
-          index: idx++,
-          category: 'A股电报',
-          title: c.title,
-          content: summaryText,
-          aiComment: '【财联社7×24H】秒级推送，实时盘口监控。',
-          source: '财联社',
-          importance: 'high',
-          tags: ['A股电报', '资本市场'],
-          deepDive: {
-            summary: summaryText,
-            context: '来自财联社实时电报接口，反映盘面一手公告与流动性异动。',
-            impact: '对所属行业龙头预期有直接影响。',
-            outlook: '跟踪成交量及板块资金净流入。',
-            actionableAdvice: '结合盘口挂单与换手率综合研判。',
-          },
-        });
+      for (const c of bizNews.slice(0, 5)) {
+        items.push(transformToNewsItem(c, idx++, '商业财经'));
       }
-      // Wallstreetcn
-      for (const w of wcnNews.slice(0, 4)) {
-        const summaryText = w.description || w.summary || w.title;
-        items.push({
-          id: w.id,
-          index: idx++,
-          category: '全球宏观',
-          title: w.title,
-          content: summaryText,
-          aiComment: '【华尔街见闻】全球宏观速报。',
-          source: '华尔街见闻',
-          importance: 'high',
-          tags: ['全球宏观', '资金流向'],
-          deepDive: {
-            summary: summaryText,
-            context: '来自华尔街见闻全球快讯，覆盖美联储、美元指数与大宗走势。',
-            impact: '影响全球风险资产偏好。',
-            outlook: '重点留意今晚美股开盘反应。',
-            actionableAdvice: '防范跨市场外溢波动。',
-          },
-        });
+      for (const w of wscnNews.slice(0, 5)) {
+        items.push(transformToNewsItem(w, idx++, '全球宏观'));
       }
       for (const m of mwNews.slice(0, 3)) {
         items.push(transformToNewsItem(m, idx++, '国际金融'));
@@ -300,108 +236,22 @@ export async function buildRealDailyBriefing(channel: ChannelId, keywords: strin
         });
       }
     } else {
-      // 'all' -> 今日热点 (Genuine 24H Hot Topics, avoiding duplicates of tech/crypto/dev tabs)
-      // Sources: 微博热搜榜、知乎热榜、澎湃全球速报、联合早报亚太焦点
-      const [weiboNews, zhihuNews, paperNews, zaobaoNews] = await Promise.all([
-        fetchNewsNowSourceData('weibo'),
-        fetchNewsNowSourceData('zhihu'),
-        fetchNewsNowSourceData('thepaper'),
-        fetchNewsNowSourceData('zaobao'),
+      const [gnewsTop, gnewsNation, gnewsWorld, wscnNews] = await Promise.all([
+        fetchRealGoogleNews('top'),
+        fetchRealGoogleNews('nation'),
+        fetchRealGoogleNews('world'),
+        fetchRealWallstreetcnRss(),
       ]);
       let idx = 1;
-
-      // 1. 微博热搜焦点 (全网舆论第一线)
-      for (const w of weiboNews.slice(0, 4)) {
-        items.push({
-          id: w.id,
-          index: idx++,
-          category: '全网热搜',
-          title: w.title,
-          content: `${w.title}。该话题正在社交网络引发广泛全民讨论与关注，热度指数达到 ${w.heat || '前列'}。`,
-          aiComment: `【微博热搜榜】全网热搜指数: ${w.heat || '超高关注'}。`,
-          source: '微博热搜',
-          importance: idx <= 2 ? 'high' : 'normal',
-          tags: ['热搜焦点', '全民关注'],
-          deepDive: {
-            summary: w.title,
-            context: '源自微博实时热搜榜单，代表当前全网24小时内最集中的社会与舆论关注焦点。',
-            impact: '迅速形成社会共识与破圈传播，相关话题热度呈指数级发酵。',
-            outlook: '关注事件官方权威通报及后续发展进展。',
-            stakeholders: ['社会公众', '当事主体', '主流媒体'],
-            actionableAdvice: '关注官方信息通报，保持理性客观，辨别网络未经证实流言。',
-          },
-        });
+      const combined = [
+        ...gnewsTop.slice(0, 6),
+        ...gnewsNation.slice(0, 5),
+        ...gnewsWorld.slice(0, 4),
+        ...wscnNews.slice(0, 5),
+      ];
+      for (const n of combined) {
+        items.push(transformToNewsItem(n, idx++, '今日热点'));
       }
-
-      // 2. 知乎热榜 (深度行业透视与社会思辨)
-      for (const z of zhihuNews.slice(0, 3)) {
-        items.push({
-          id: z.id,
-          index: idx++,
-          category: '深度思辨',
-          title: z.title,
-          content: `${z.title}。知乎热度指数 ${z.heat || '百万关注'}，汇聚行业一线从业者与专业学者多维视角剖析。`,
-          aiComment: '【知乎热榜】多角度专业深度剖析与思辨。',
-          source: '知乎热榜',
-          importance: 'high',
-          tags: ['知乎热榜', '深度剖析'],
-          deepDive: {
-            summary: z.title,
-            context: '源自知乎全站实时热门讨论，呈现专业从业者与高知人群对该议题的理性思辨。',
-            impact: '为相关行业演进、公共政策探讨及公众认知提供深层次决策参考。',
-            outlook: '留意相关领域专家学者的持续论证及后续政策动向。',
-            stakeholders: ['行业从业者', '专业学者', '关注用户'],
-            actionableAdvice: '结合多方专业回答构建全局视角，避免单一信息茧房认知。',
-          },
-        });
-      }
-
-      // 3. 澎湃新闻 (权威时政核查与突发焦点)
-      for (const p of paperNews.slice(0, 3)) {
-        items.push({
-          id: p.id,
-          index: idx++,
-          category: '时政要闻',
-          title: p.title,
-          content: `${p.title}。澎湃新闻全球速报提供权威一手事实核查与事实链条梳理。`,
-          aiComment: '【权威时政】官方权威核实，事实确凿。',
-          source: '澎湃新闻',
-          importance: 'high',
-          tags: ['权威要闻', '事实核查'],
-          deepDive: {
-            summary: p.title,
-            context: '源自澎湃新闻权威新闻核验栏目，直达事件现场与第一手当事人核实。',
-            impact: '对于政策落地、行政处置及重大事件走向具有定调作用。',
-            outlook: '留意后续部门落实措施与正式公报发布。',
-            stakeholders: ['主管监管部门', '涉事关联机构', '公众公众'],
-            actionableAdvice: '以官方权威通报为基准，掌握确凿时间线。',
-          },
-        });
-      }
-
-      // 4. 联合早报 (亚太焦点与全球华语视野)
-      for (const zb of zaobaoNews.slice(0, 2)) {
-        items.push({
-          id: zb.id,
-          index: idx++,
-          category: '亚太热点',
-          title: zb.title,
-          content: `${zb.title}。新加坡联合早报亚太即时聚焦，提供独立客观的国际观察坐标。`,
-          aiComment: '【亚太观察】全球地缘与跨区域宏观风向。',
-          source: '联合早报',
-          importance: 'normal',
-          tags: ['亚太视角', '全球坐标'],
-          deepDive: {
-            summary: zb.title,
-            context: '源自联合早报即时世界与亚太新闻流，具备独特的第三方中立观察视角。',
-            impact: '对跨国贸易、亚太地缘关系与双边交往产生持续外溢预期。',
-            outlook: '跟踪多边高层会谈与外交互动成果。',
-            stakeholders: ['涉外企业', '出海机构', '国际关系学者'],
-            actionableAdvice: '综合考虑全球宏观变量，做好跨区域业务合规与风险对冲。',
-          },
-        });
-      }
-
     }
   } catch (err) {
     console.error('buildRealDailyBriefing error:', err);
@@ -426,8 +276,8 @@ export async function buildRealDailyBriefing(channel: ChannelId, keywords: strin
     weekNum: dateInfo.weekNum,
     quote: meta.quote,
     overview: meta.overview,
-    noiseFilteredCount: 18450 + Math.floor(Math.random() * 500),
-    sourceCount: items.length > 0 ? items.length * 8 : 42,
+    noiseFilteredCount: 0,
+    sourceCount: new Set(items.map(it => it.source).filter(Boolean)).size,
     estimatedReadTime: `${Math.max(2, Math.ceil(items.length / 4))} 分钟`,
     items,
     generatedAt: dateInfo.generatedAt,

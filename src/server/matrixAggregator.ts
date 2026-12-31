@@ -1,15 +1,13 @@
 import { MatrixItem, MatrixSection, MatrixResponse } from '../types/briefing';
 import {
-  fetchNewsNowSourceData,
-  NewsNowItem,
-} from './newsnowService';
-import {
   fetchReal36KrNews,
   fetchRealMarketWatchNews,
   fetchRealHackerNews,
   fetchRealGitHubTrending,
   fetchRealCryptoQuotes,
   fetchRealStockQuotes,
+  fetchRealGoogleNews,
+  fetchRealWallstreetcnRss,
   RealNewsItem,
 } from './realDataService';
 
@@ -155,33 +153,6 @@ export function deduplicateMatrixItems(items: MatrixItem[]): {
 // 3. TRANSFORMERS FOR RAW SOURCES
 // =========================================================================
 
-function transformNewsNowToMatrixItem(
-  item: NewsNowItem,
-  defaultSource: string,
-  category: string
-): MatrixItem {
-  const summaryText =
-    item.description ||
-    item.summary ||
-    `${item.title}。该消息来自${item.sourceName || defaultSource}实时报道。`;
-
-  return {
-    id: item.id || `nn-${Math.random().toString(36).slice(2, 9)}`,
-    rank: 0,
-    title: item.title,
-    summary: summaryText,
-    description: summaryText,
-    source: item.sourceName || defaultSource,
-    sourceId: item.sourceId,
-    sourceBadge: item.sourceName ? `${item.sourceName}直连` : '官方一手',
-    url: item.url,
-    pubDate: item.pubDate,
-    timeAgo: item.timeAgo || '实时',
-    heat: item.heat || '实时',
-    category,
-  };
-}
-
 function transformRealNewsToMatrixItem(
   item: RealNewsItem,
   defaultSource: string,
@@ -220,28 +191,24 @@ async function buildFresh10Sections(): Promise<{
 }> {
   // 1. Parallel fetch from all live external sources
   const [
-    weiboData,
-    thepaperData,
-    zaobaoData,
-    zhihuData,
-    clsData,
-    wallstreetcnData,
-    jin10Data,
-    krData,
+    gnewsTop,
+    gnewsBiz,
+    gnewsTech,
+    gnewsWorld,
+    gnewsNation,
+    wscnRss,
     mwData,
     hnData,
     ghData,
     cryptoQuotes,
     stockQuotes,
   ] = await Promise.all([
-    fetchNewsNowSourceData('weibo').catch(() => []),
-    fetchNewsNowSourceData('thepaper').catch(() => []),
-    fetchNewsNowSourceData('zaobao').catch(() => []),
-    fetchNewsNowSourceData('zhihu').catch(() => []),
-    fetchNewsNowSourceData('cls').catch(() => []),
-    fetchNewsNowSourceData('wallstreetcn').catch(() => []),
-    fetchNewsNowSourceData('jin10').catch(() => []),
-    fetchReal36KrNews().catch(() => []),
+    fetchRealGoogleNews('top').catch(() => []),
+    fetchRealGoogleNews('business').catch(() => []),
+    fetchRealGoogleNews('technology').catch(() => []),
+    fetchRealGoogleNews('world').catch(() => []),
+    fetchRealGoogleNews('nation').catch(() => []),
+    fetchRealWallstreetcnRss().catch(() => []),
     fetchRealMarketWatchNews().catch(() => []),
     fetchRealHackerNews().catch(() => []),
     fetchRealGitHubTrending().catch(() => []),
@@ -272,10 +239,8 @@ async function buildFresh10Sections(): Promise<{
   // Multi-source: 微博热搜 + 澎湃要闻 + 36氪快讯 + 联合早报
   // -----------------------------------------------------------------------
   const sec1Raw: MatrixItem[] = [
-    ...thepaperData.map(n => transformNewsNowToMatrixItem(n, '澎湃新闻', '热点要闻')),
-    ...weiboData.map(n => transformNewsNowToMatrixItem(n, '微博热搜', '全网焦点')),
-    ...zaobaoData.map(n => transformNewsNowToMatrixItem(n, '联合早报', '亚太焦点')),
-    ...krData.map(n => transformRealNewsToMatrixItem(n, '36氪', '商业头条')),
+    ...gnewsTop.map(n => transformRealNewsToMatrixItem(n, 'Google新闻', '热点要闻')),
+    ...gnewsNation.map(n => transformRealNewsToMatrixItem(n, 'Google新闻', '社会热点')),
   ];
   const sec1Items = processSectionItems(sec1Raw);
 
@@ -299,11 +264,8 @@ async function buildFresh10Sections(): Promise<{
       url: 'https://finance.qq.com',
     }));
   const sec2Raw: MatrixItem[] = [
-    ...clsData.map(n => transformNewsNowToMatrixItem(n, '财联社', 'A股电报')),
+    ...gnewsBiz.map(n => transformRealNewsToMatrixItem(n, 'Google财经', '商业财经')),
     ...sec2StockItems,
-    ...krData
-      .filter(k => k.title.includes('股') || k.title.includes('证券') || k.title.includes('基金') || k.title.includes('融资'))
-      .map(n => transformRealNewsToMatrixItem(n, '36氪', '资本市场')),
   ];
   const sec2Items = processSectionItems(sec2Raw);
 
@@ -312,9 +274,11 @@ async function buildFresh10Sections(): Promise<{
   // Multi-source: 华尔街见闻全球快讯 + MarketWatch道琼斯 + 金十外汇大宗
   // -----------------------------------------------------------------------
   const sec3Raw: MatrixItem[] = [
-    ...wallstreetcnData.map(n => transformNewsNowToMatrixItem(n, '华尔街见闻', '全球宏观')),
-    ...jin10Data.map(n => transformNewsNowToMatrixItem(n, '金十数据', '大宗外汇')),
+    ...wscnRss.map(n => transformRealNewsToMatrixItem(n, '华尔街见闻', '全球宏观')),
     ...mwData.map(n => transformRealNewsToMatrixItem(n, 'MarketWatch', '美股外盘')),
+    ...gnewsWorld
+      .filter(n => /美联储|关税|原油|黄金|美元|市场|经济|央行|贸易|通胀/i.test(n.title + n.content))
+      .map(n => transformRealNewsToMatrixItem(n, 'Google国际财经', '全球宏观')),
   ];
   const sec3Items = processSectionItems(sec3Raw);
 
@@ -323,16 +287,13 @@ async function buildFresh10Sections(): Promise<{
   // Multi-source: 36氪科技 + Hacker News AI故事 + GitHub AI
   // -----------------------------------------------------------------------
   const sec4Raw: MatrixItem[] = [
-    ...krData
-      .filter(k => /ai|大模型|芯片|算力|英伟达|智能|机器人|openai|gemini/i.test(k.title + k.content))
-      .map(n => transformRealNewsToMatrixItem(n, '36氪硬核科技', 'AI与算力')),
+    ...gnewsTech.map(n => transformRealNewsToMatrixItem(n, 'Google科技', 'AI与算力')),
     ...hnData
       .filter(h => /ai|llm|model|gpu|neural|agent|cuda|intelligence/i.test(h.title))
       .map(n => transformRealNewsToMatrixItem(n, 'Hacker News AI', '前沿算法')),
     ...ghData
       .filter(g => /ai|llm|agent|deep|gpt|vision|diffusion/i.test(g.title + g.content))
       .map(n => transformRealNewsToMatrixItem(n, 'GitHub AI', '开源大模型')),
-    ...krData.map(n => transformRealNewsToMatrixItem(n, '36氪前沿', '前沿科技')),
   ];
   const sec4Items = processSectionItems(sec4Raw);
 
@@ -341,10 +302,9 @@ async function buildFresh10Sections(): Promise<{
   // Multi-source: 36氪创投快讯 + 商业投融资
   // -----------------------------------------------------------------------
   const sec5Raw: MatrixItem[] = [
-    ...krData.map(n => transformRealNewsToMatrixItem(n, '36氪创投', '创投融资')),
-    ...clsData
-      .filter(c => /投资|融资|收购|增资|挂牌|IPO|上市/i.test(c.title))
-      .map(n => transformNewsNowToMatrixItem(n, '财联社投行', '股权投融资')),
+    ...gnewsBiz
+      .filter(n => /融资|投资|创投|IPO|上市|收购|独角兽|基金|资本|创业|估值|股权/i.test(n.title + n.content))
+      .map(n => transformRealNewsToMatrixItem(n, 'Google财经', '创投融资')),
   ];
   const sec5Items = processSectionItems(sec5Raw);
 
@@ -377,9 +337,9 @@ async function buildFresh10Sections(): Promise<{
   }));
   const sec7Raw: MatrixItem[] = [
     ...sec7CoinItems,
-    ...wallstreetcnData
-      .filter(w => /比特币|以太坊|加密|crypto|btc|eth|区块链/i.test(w.title))
-      .map(n => transformNewsNowToMatrixItem(n, '华尔街见闻Web3', '监管与行情')),
+    ...gnewsBiz
+      .filter(n => /比特币|以太坊|加密|crypto|btc|eth|区块链|稳定币|web3/i.test(n.title + n.content))
+      .map(n => transformRealNewsToMatrixItem(n, 'Google财经Web3', '监管与行情')),
     ...hnData
       .filter(h => /crypto|bitcoin|ethereum|solana|blockchain/i.test(h.title))
       .map(n => transformRealNewsToMatrixItem(n, 'Hacker News Web3', '链上技术')),
@@ -391,10 +351,7 @@ async function buildFresh10Sections(): Promise<{
   // Multi-source: 联合早报亚太观察 + 澎湃新闻国际要闻
   // -----------------------------------------------------------------------
   const sec8Raw: MatrixItem[] = [
-    ...zaobaoData.map(n => transformNewsNowToMatrixItem(n, '联合早报', '亚太时政')),
-    ...thepaperData
-      .filter(p => /国际|外交|联合国|美国|欧洲|亚太|俄|乌/i.test(p.title))
-      .map(n => transformNewsNowToMatrixItem(n, '澎湃国际', '全球时局')),
+    ...gnewsWorld.map(n => transformRealNewsToMatrixItem(n, 'Google国际', '国际时政')),
   ];
   const sec8Items = processSectionItems(sec8Raw);
 
@@ -403,9 +360,8 @@ async function buildFresh10Sections(): Promise<{
   // Multi-source: 微博实时热搜 + 知乎全站热榜 + 澎湃深度民生
   // -----------------------------------------------------------------------
   const sec9Raw: MatrixItem[] = [
-    ...weiboData.map(n => transformNewsNowToMatrixItem(n, '微博热搜榜', '社交焦点')),
-    ...zhihuData.map(n => transformNewsNowToMatrixItem(n, '知乎热榜', '深度思辨')),
-    ...thepaperData.map(n => transformNewsNowToMatrixItem(n, '澎湃深评', '特稿核实')),
+    ...gnewsNation.map(n => transformRealNewsToMatrixItem(n, 'Google社会', '社会焦点')),
+    ...gnewsTop.map(n => transformRealNewsToMatrixItem(n, 'Google头条', '全网焦点')),
   ];
   const sec9Items = processSectionItems(sec9Raw);
 
@@ -418,7 +374,7 @@ async function buildFresh10Sections(): Promise<{
       icon: '🔥',
       description: '全网24小时大事件聚合，覆盖微博热搜、澎湃要闻、联合早报与36氪',
       badge: '秒级同步',
-      sources: ['微博', '澎湃新闻', '联合早报', '36氪'],
+      sources: ['Google新闻头条', 'Google社会民生'],
       updatedAt: nowFormatted,
       itemCount: sec1Items.length,
       items: sec1Items,
@@ -430,7 +386,7 @@ async function buildFresh10Sections(): Promise<{
       icon: '📈',
       description: '财联社7×24H电报直连、腾讯盘面异动监控与上市公司核心公告',
       badge: '盘口异动',
-      sources: ['财联社', '腾讯行情', '36氪财经'],
+      sources: ['Google财经', '腾讯行情'],
       updatedAt: nowFormatted,
       itemCount: sec2Items.length,
       items: sec2Items,
@@ -442,7 +398,7 @@ async function buildFresh10Sections(): Promise<{
       icon: '🌐',
       description: '华尔街见闻全球快讯、MarketWatch道琼斯与金十外汇大宗实时速报',
       badge: '全球联动',
-      sources: ['华尔街见闻', '金十数据', 'MarketWatch'],
+      sources: ['华尔街见闻RSS', 'MarketWatch', 'Google国际'],
       updatedAt: nowFormatted,
       itemCount: sec3Items.length,
       items: sec3Items,
@@ -454,7 +410,7 @@ async function buildFresh10Sections(): Promise<{
       icon: '⚡',
       description: '硬核半导体芯片、生成式大模型突破与硅谷前沿AI研发动态',
       badge: '极客风向',
-      sources: ['36氪科技', 'Hacker News', 'GitHub AI'],
+      sources: ['Google科技', 'Hacker News', 'GitHub'],
       updatedAt: nowFormatted,
       itemCount: sec4Items.length,
       items: sec4Items,
@@ -466,7 +422,7 @@ async function buildFresh10Sections(): Promise<{
       icon: '🚀',
       description: '一级市场投融资速递、新消费与出海科技商业模式前沿观察',
       badge: '资本风向',
-      sources: ['36氪创投', '财联社投行'],
+      sources: ['Google财经创投'],
       updatedAt: nowFormatted,
       itemCount: sec5Items.length,
       items: sec5Items,
@@ -490,7 +446,7 @@ async function buildFresh10Sections(): Promise<{
       icon: '🪙',
       description: 'CoinGecko公允行情盘口、永续合约资金费率与区块链监管风向',
       badge: '全网公允价',
-      sources: ['CoinGecko', 'Binance', '华尔街见闻'],
+      sources: ['CoinGecko', 'Google财经', 'Hacker News'],
       updatedAt: nowFormatted,
       itemCount: sec7Items.length,
       items: sec7Items,
@@ -502,7 +458,7 @@ async function buildFresh10Sections(): Promise<{
       icon: '🌏',
       description: '联合早报亚太即时聚焦、全球地缘格局与大国宏观博弈动态',
       badge: '权威华语',
-      sources: ['联合早报', '澎湃国际'],
+      sources: ['Google国际'],
       updatedAt: nowFormatted,
       itemCount: sec8Items.length,
       items: sec8Items,
@@ -514,7 +470,7 @@ async function buildFresh10Sections(): Promise<{
       icon: '💬',
       description: '微博实时热搜破圈、知乎全站思辨讨论与全网社会民生焦点综合追踪',
       badge: '全网破圈',
-      sources: ['微博热搜', '知乎热榜', '澎湃深度'],
+      sources: ['Google社会', 'Google头条'],
       updatedAt: nowFormatted,
       itemCount: sec9Items.length,
       items: sec9Items,

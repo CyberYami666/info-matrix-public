@@ -124,6 +124,119 @@ export async function fetchRealMarketWatchNews(): Promise<RealNewsItem[]> {
   }
 }
 
+// 2b. Generic RSS helpers used when the original direct endpoints are unavailable
+function decodeRssEntities(text: string): string {
+  return text
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'");
+}
+
+function cleanRssText(raw: string | undefined): string {
+  if (!raw) return '';
+  let text = raw.replace(/<!\[CDATA\[/g, '').replace(/\]\]>/g, '');
+  text = decodeRssEntities(text);
+  text = text.replace(/<[^>]+>/g, ' ');
+  text = decodeRssEntities(text);
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function parseRssItems(
+  xml: string,
+  opts: { idPrefix: string; sourceName: string; category: string; defaultLink?: string; max?: number; stripTitleSuffix?: boolean }
+): RealNewsItem[] {
+  const items: RealNewsItem[] = [];
+  const matches = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+  const max = Math.min(matches.length, opts.max || 20);
+  for (let i = 0; i < max; i++) {
+    const chunk = matches[i];
+    const titleMatch = chunk.match(/<title>([\s\S]*?)<\/title>/);
+    const descMatch = chunk.match(/<description>([\s\S]*?)<\/description>/);
+    const linkMatch = chunk.match(/<link>([\s\S]*?)<\/link>/);
+    const dateMatch = chunk.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
+    const sourceMatch = chunk.match(/<source[^>]*>([\s\S]*?)<\/source>/);
+
+    let title = cleanRssText(titleMatch ? titleMatch[1] : '');
+    const publisher = cleanRssText(sourceMatch ? sourceMatch[1] : '');
+    if (opts.stripTitleSuffix && publisher && title.endsWith(` - ${publisher}`)) {
+      title = title.slice(0, -(publisher.length + 3)).trim();
+    }
+    if (!title) continue;
+
+    const content = cleanRssText(descMatch ? descMatch[1] : '');
+    const rawLink = cleanRssText(linkMatch ? linkMatch[1] : '');
+    items.push({
+      id: `${opts.idPrefix}-${i}`,
+      category: opts.category,
+      title,
+      content: content.length > 200 ? content.slice(0, 200) + '...' : content,
+      source: publisher || opts.sourceName,
+      url: rawLink || opts.defaultLink,
+      pubDate: dateMatch ? cleanRssText(dateMatch[1]) : new Date().toISOString(),
+      timeAgo: '实时',
+      importance: i < 3 ? 'high' : 'normal',
+    });
+  }
+  return items;
+}
+
+// 2c. Google News RSS (real-time Chinese/global headlines; used when direct feeds are blocked)
+export async function fetchRealGoogleNews(topic: string = 'top'): Promise<RealNewsItem[]> {
+  const topicMap: Record<string, { path: string; label: string }> = {
+    top: { path: '/rss?hl=zh-CN&gl=CN&ceid=CN:zh-Hans', label: '头条要闻' },
+    business: { path: '/rss/headlines/section/topic/BUSINESS?hl=zh-CN&gl=CN&ceid=CN:zh-Hans', label: '商业财经' },
+    technology: { path: '/rss/headlines/section/topic/TECHNOLOGY?hl=zh-CN&gl=CN&ceid=CN:zh-Hans', label: '前沿科技' },
+    world: { path: '/rss/headlines/section/topic/WORLD?hl=zh-CN&gl=CN&ceid=CN:zh-Hans', label: '国际时政' },
+    nation: { path: '/rss/headlines/section/topic/NATION?hl=zh-CN&gl=CN&ceid=CN:zh-Hans', label: '社会民生' },
+    sports: { path: '/rss/headlines/section/topic/SPORTS?hl=zh-CN&gl=CN&ceid=CN:zh-Hans', label: '体育竞技' },
+  };
+  const cfg = topicMap[topic] || topicMap.top;
+  try {
+    const res = await fetchWithTimeout(`https://news.google.com${cfg.path}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    return parseRssItems(xml, {
+      idPrefix: `gnews-${topic}`,
+      sourceName: 'Google新闻',
+      category: cfg.label,
+      defaultLink: 'https://news.google.com',
+      max: 30,
+      stripTitleSuffix: true,
+    });
+  } catch (err) {
+    console.error('fetchRealGoogleNews error:', err);
+    return [];
+  }
+}
+
+// 2d. Wallstreetcn public RSS feed (live global-macro articles)
+export async function fetchRealWallstreetcnRss(): Promise<RealNewsItem[]> {
+  try {
+    const res = await fetchWithTimeout('https://dedicated.wallstreetcn.com/rss.xml', {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    return parseRssItems(xml, {
+      idPrefix: 'wscn-rss',
+      sourceName: '华尔街见闻',
+      category: '全球宏观',
+      defaultLink: 'https://wallstreetcn.com',
+      max: 30,
+    });
+  } catch (err) {
+    console.error('fetchRealWallstreetcnRss error:', err);
+    return [];
+  }
+}
+
 // 3. Fetch Real Hacker News Stories (Algolia API)
 export async function fetchRealHackerNews(query: string = ''): Promise<RealNewsItem[]> {
   try {
