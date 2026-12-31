@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN" class="dark" style="background-color: #050505; color: #f4f4f5;">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>InfoMatrix - 智能全网资讯聚合与深度研判平台</title>
+    <meta name="description" content="由大模型与全网多源矩阵驱动的新一代智能资讯平台：全网热榜精要、3分钟专业语音朗读、长图海报导出、体坛快讯、科技与AI研判及多端个性化推送。" />
+    <meta property="og:title" content="InfoMatrix - 智能全网资讯聚合与深度研判平台" />
+    <meta property="og:description" content="由大模型与全网多源矩阵驱动的新一代智能资讯平台：全网热榜精要、3分钟专业语音朗读、长图海报导出、体坛快讯、科技与AI研判及多端个性化推送。" />
+    <script>
+      (function() {
+        // 1. Intercept & suppress miniProgram errors in capture phase so they never trigger uncaught error reports
+        var suppress = function(e) {
+          try {
+            var msg = (e && (e.message || (e.error && e.error.message) || (e.reason && (e.reason.message || e.reason)))) + '';
+            if (msg.indexOf('miniProgram') !== -1) {
+              if (e.preventDefault) e.preventDefault();
+              if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+              return true;
+            }
+          } catch (_) {}
+        };
+        window.addEventListener('error', suppress, true);
+        window.addEventListener('unhandledrejection', suppress, true);
+        var oldOnError = window.onerror;
+        window.onerror = function(msg) {
+          if (typeof msg === 'string' && msg.indexOf('miniProgram') !== -1) return true;
+          if (oldOnError) return oldOnError.apply(this, arguments);
+          return false;
+        };
+
+        // 2. Comprehensive MiniProgram Mock & Proxy
+        var noop = function() {};
+        var miniProgramMock = {
+          getEnv: function(cb) {
+            if (typeof cb === 'function') {
+              try { cb({ miniprogram: false }); } catch (_) {}
+            }
+          },
+          navigateTo: noop,
+          navigateBack: noop,
+          switchTab: noop,
+          reLaunch: noop,
+          redirectTo: noop,
+          postMessage: noop
+        };
+
+        var safeMiniProgram = typeof Proxy !== 'undefined'
+          ? new Proxy(miniProgramMock, {
+              get: function(target, prop) {
+                if (prop in target) return target[prop];
+                return noop;
+              }
+            })
+          : miniProgramMock;
+
+        var baseSdk = {
+          miniProgram: safeMiniProgram,
+          config: noop,
+          ready: function(cb) { if (typeof cb === 'function') { try { cb(); } catch (_) {} } },
+          error: noop,
+          checkJsApi: noop
+        };
+
+        var safeSdk = typeof Proxy !== 'undefined'
+          ? new Proxy(baseSdk, {
+              get: function(target, prop) {
+                if (prop in target) return target[prop];
+                if (prop === 'miniProgram') return safeMiniProgram;
+                return noop;
+              }
+            })
+          : baseSdk;
+
+        // 3. Define getter/setter on window and globalThis for wx, jWeixin, uni, my, tt, swan
+        var keys = ['wx', 'jWeixin', 'my', 'tt', 'swan', 'uni'];
+        for (var i = 0; i < keys.length; i++) {
+          (function(k) {
+            var val = safeSdk;
+            try {
+              Object.defineProperty(window, k, {
+                configurable: true,
+                enumerable: true,
+                get: function() { return val; },
+                set: function(newVal) {
+                  if (newVal && typeof newVal === 'object') {
+                    if (!newVal.miniProgram) {
+                      newVal.miniProgram = safeMiniProgram;
+                    }
+                    val = newVal;
+                  }
+                }
+              });
+            } catch (_) {
+              window[k] = safeSdk;
+            }
+          })(keys[i]);
+        }
+
+        try {
+          if (typeof globalThis !== 'undefined') {
+            globalThis.wx = safeSdk;
+            globalThis.jWeixin = safeSdk;
+          }
+        } catch (_) {}
+      })();
+    </script>
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  </head>
+  <body class="bg-[#050505] text-[#f4f4f5] antialiased selection:bg-amber-400 selection:text-black">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

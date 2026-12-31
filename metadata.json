@@ -1,0 +1,6 @@
+{
+  "name": "InfoMatrix - 智能全网资讯聚合与深度研判平台",
+  "description": "由大模型与全网多源矩阵驱动的新一代智能资讯平台：全网热榜精要、3分钟专业语音朗读、长图海报导出、体坛快讯、科技与AI研判及多端个性化推送。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
