@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 // Real-time external data provider aggregator
 // Directly calls free, live public APIs:
 // 1. 36Kr RSS Feed (Real-time Chinese tech, business & market flashes)
@@ -46,7 +47,7 @@ export interface RealMacroStats {
 // 1. Fetch Real 36Kr Newsflashes
 export async function fetchReal36KrNews(): Promise<RealNewsItem[]> {
   try {
-    const res = await fetch('https://36kr.com/feed', {
+    const res = await fetchWithTimeout('https://36kr.com/feed', {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
     });
     if (!res.ok) return [];
@@ -87,7 +88,7 @@ export async function fetchReal36KrNews(): Promise<RealNewsItem[]> {
 // 2. Fetch Real MarketWatch RSS News
 export async function fetchRealMarketWatchNews(): Promise<RealNewsItem[]> {
   try {
-    const res = await fetch('https://feeds.content.dowjones.io/public/rss/mw_topstories');
+    const res = await fetchWithTimeout('https://feeds.content.dowjones.io/public/rss/mw_topstories');
     if (!res.ok) return [];
     const xml = await res.text();
     const items: RealNewsItem[] = [];
@@ -129,7 +130,7 @@ export async function fetchRealHackerNews(query: string = ''): Promise<RealNewsI
     const url = query
       ? `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(query)}&tags=story&hitsPerPage=15`
       : `https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=15`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) return [];
     const data = await res.json();
     return (data.hits || []).map((h: any, idx: number) => ({
@@ -151,7 +152,7 @@ export async function fetchRealHackerNews(query: string = ''): Promise<RealNewsI
 // 4. Fetch Real GitHub Trending Repositories
 export async function fetchRealGitHubTrending(): Promise<RealNewsItem[]> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       'https://api.github.com/search/repositories?q=stars:>1000+pushed:>2026-09-01&sort=updated&order=desc&per_page=12',
       { headers: { 'User-Agent': 'InfoMatrix-Agent' } }
     );
@@ -176,7 +177,7 @@ export async function fetchRealGitHubTrending(): Promise<RealNewsItem[]> {
 // 5. Fetch Real Fear & Greed Index
 export async function fetchRealFearAndGreed(): Promise<{ value: number; classification: string }> {
   try {
-    const res = await fetch('https://api.alternative.me/fng/?limit=1');
+    const res = await fetchWithTimeout('https://api.alternative.me/fng/?limit=1');
     if (res.ok) {
       const data = await res.json();
       if (data?.data?.[0]) {
@@ -195,7 +196,7 @@ export async function fetchRealFearAndGreed(): Promise<{ value: number; classifi
 // 6. Fetch Real CoinGecko Cryptos (BTC, ETH, SOL, SUI, TAO, NEAR)
 export async function fetchRealCryptoQuotes(): Promise<RealMarketAssetQuote[]> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin,ethereum,solana,sui,bittensor,near'
     );
     if (res.ok) {
@@ -226,7 +227,7 @@ export async function fetchRealCryptoQuotes(): Promise<RealMarketAssetQuote[]> {
 // 7. Fetch Real Binance Funding Rate
 export async function fetchRealBinanceFundingRate(): Promise<string> {
   try {
-    const res = await fetch('https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT');
+    const res = await fetchWithTimeout('https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT');
     if (res.ok) {
       const data = await res.json();
       if (data?.lastFundingRate) {
@@ -244,7 +245,7 @@ export async function fetchRealBinanceFundingRate(): Promise<string> {
 export async function fetchRealStockQuotes(): Promise<RealMarketAssetQuote[]> {
   try {
     const symbols = 'usNVDA,usTSLA,usBABA,usCOIN,sh600519,sz300750,sz300308,sh688981';
-    const res = await fetch(`https://qt.gtimg.cn/q=${symbols}`, {
+    const res = await fetchWithTimeout(`https://qt.gtimg.cn/q=${symbols}`, {
       headers: { 'User-Agent': 'Mozilla/5.0' },
     });
     if (!res.ok) return [];

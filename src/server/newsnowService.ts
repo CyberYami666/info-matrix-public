@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 // Real-Time News Aggregation Service
 // Integrates 12+ real-time news sources across finance, tech, and world affairs with full title and substantive summary/abstract
 
@@ -465,7 +466,7 @@ export async function fetchNewsNowSourceData(sourceId: string): Promise<NewsNowI
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 4000);
 
-      const res = await fetch(primaryUrl, {
+      const res = await fetchWithTimeout(primaryUrl, {
         signal: controller.signal,
         headers: {
           'Accept': 'application/json, text/plain, */*',
@@ -518,7 +519,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
       case 'cls': {
         // Direct financial telegraph live: Wallstreetcn a-stock & Sina 7x24 fallback
         try {
-          const res = await fetch('https://api-prod.wallstreetcn.com/apiv1/content/lives?channel=a-stock-channel&limit=15', {
+          const res = await fetchWithTimeout('https://api-prod.wallstreetcn.com/apiv1/content/lives?channel=a-stock-channel&limit=15', {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
           });
           if (res.ok) {
@@ -550,7 +551,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
         }
 
         try {
-          const sinaRes = await fetch('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=15&zhibo_id=152');
+          const sinaRes = await fetchWithTimeout('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=15&zhibo_id=152');
           if (sinaRes.ok) {
             const sinaData = await sinaRes.json();
             const list = sinaData?.result?.data?.feed?.list || [];
@@ -583,7 +584,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'wallstreetcn': {
         try {
-          const res = await fetch('https://api-prod.wallstreetcn.com/apiv1/content/lives?channel=global-channel&limit=15', {
+          const res = await fetchWithTimeout('https://api-prod.wallstreetcn.com/apiv1/content/lives?channel=global-channel&limit=15', {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
           });
           if (res.ok) {
@@ -617,7 +618,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'jin10': {
         try {
-          const sinaRes = await fetch('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=15&zhibo_id=152');
+          const sinaRes = await fetchWithTimeout('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=15&zhibo_id=152');
           if (sinaRes.ok) {
             const sinaData = await sinaRes.json();
             const list = sinaData?.result?.data?.feed?.list || [];
@@ -649,7 +650,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case '36kr': {
         try {
-          const res = await fetch('https://36kr.com/feed');
+          const res = await fetchWithTimeout('https://36kr.com/feed');
           if (res.ok) {
             const xml = await res.text();
             const itemRegex = /<item>[\s\S]*?<\/item>/g;
@@ -685,7 +686,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'hackernews': {
         try {
-          const res = await fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=12');
+          const res = await fetchWithTimeout('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=12');
           if (res.ok) {
             const data = await res.json();
             return (data.hits || []).map((h: any, idx: number) => {
@@ -714,7 +715,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'github': {
         try {
-          const res = await fetch('https://api.github.com/search/repositories?q=stars:>1000+pushed:>2026-09-01&sort=updated&order=desc&per_page=12', {
+          const res = await fetchWithTimeout('https://api.github.com/search/repositories?q=stars:>1000+pushed:>2026-09-01&sort=updated&order=desc&per_page=12', {
             headers: { 'User-Agent': 'InfoMatrix-NewsNow' },
           });
           if (res.ok) {
@@ -741,7 +742,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'weibo': {
         try {
-          const res = await fetch('https://weibo.com/ajax/side/hotSearch');
+          const res = await fetchWithTimeout('https://weibo.com/ajax/side/hotSearch');
           if (res.ok) {
             const data = await res.json();
             const realtime = data?.data?.realtime || [];
@@ -775,7 +776,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'zhihu': {
         try {
-          const res = await fetch('https://www.zhihu.com/api/v3/feed/topstory/hot-lists/total?limit=12', {
+          const res = await fetchWithTimeout('https://www.zhihu.com/api/v3/feed/topstory/hot-lists/total?limit=12', {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
           });
           if (res.ok) {
@@ -810,7 +811,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'thepaper': {
         try {
-          const res = await fetch('https://api.thepaper.cn/v8/www/home/hotnews');
+          const res = await fetchWithTimeout('https://api.thepaper.cn/v8/www/home/hotnews');
           if (res.ok) {
             const data = await res.json();
             const list = data?.data?.hotNews || data?.data?.list || [];
@@ -842,7 +843,7 @@ async function fetchDirectSourceFallback(sourceId: string, meta: NewsNowSourceMe
 
       case 'zaobao': {
         try {
-          const res = await fetch('https://www.zaobao.com/rss/realtime/world');
+          const res = await fetchWithTimeout('https://www.zaobao.com/rss/realtime/world');
           if (res.ok) {
             const xml = await res.text();
             const itemRegex = /<item>[\s\S]*?<\/item>/g;

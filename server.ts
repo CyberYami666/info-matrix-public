@@ -1,4 +1,4 @@
-import express, { Request, Response } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
@@ -22,7 +22,24 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json({ limit: '10mb' }));
+app.disable('x-powered-by');
+app.use(express.json({ limit: '1mb' }));
+
+// Every API answer is per-request live data and must not be stored by a
+// browser or an intermediary proxy.
+app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  next();
+});
+
+function inputString(value: unknown, maxLength: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
+}
+
+app.get('/healthz', (_req: Request, res: Response) => {
+  res.status(200).json({ status: 'ok' });
+});
 
 // Lazy initialize Gemini client safely
 function getGeminiClient() {
@@ -43,8 +60,8 @@ function getGeminiClient() {
 // 1. API: Get 100% Real Live Daily Briefing
 app.get('/api/briefing/real', async (req: Request, res: Response) => {
   try {
-    const channel = (req.query.channel as ChannelId) || 'all';
-    const keywords = (req.query.keywords as string) || '';
+    const channel = (inputString(req.query.channel, 40) || 'all') as ChannelId;
+    const keywords = inputString(req.query.keywords, 200);
     const briefing = await buildRealDailyBriefing(channel, keywords);
     return res.status(200).json({
       success: true,
@@ -106,7 +123,7 @@ app.get('/api/newsnow/sources', (_req: Request, res: Response) => {
 
 app.get('/api/newsnow/source', async (req: Request, res: Response) => {
   try {
-    const id = (req.query.id as string) || 'cls';
+    const id = inputString(req.query.id, 40) || 'cls';
     const items = await fetchNewsNowSourceData(id);
     return res.status(200).json({
       success: true,
@@ -125,8 +142,14 @@ app.get('/api/newsnow/source', async (req: Request, res: Response) => {
 
 app.get('/api/newsnow/realtime', async (req: Request, res: Response) => {
   try {
-    const sourcesQuery = req.query.sources as string;
-    const requestedSources = sourcesQuery ? sourcesQuery.split(',').map(s => s.trim()) : undefined;
+    const knownIds = new Set(NEWSNOW_REALTIME_SOURCES.map(source => source.id));
+    const rawSources = inputString(req.query.sources, 400);
+    const requestedSources = rawSources
+      ? [...new Set(rawSources.split(',').map(s => s.trim()).filter(id => knownIds.has(id)))].slice(0, 20)
+      : undefined;
+    if (rawSources && (!requestedSources || requestedSources.length === 0)) {
+      return res.status(400).json({ success: false, error: 'Unknown news source.' });
+    }
     const streams = await fetchAllNewsNowRealtimeStreams(requestedSources);
     return res.status(200).json({
       success: true,
@@ -160,7 +183,8 @@ app.get('/api/matrix/real', async (req: Request, res: Response) => {
 // 4. API: Generate / Enrich Briefing with Gemini AI (Optional user trigger)
 app.post('/api/briefing/generate', async (req: Request, res: Response) => {
   try {
-    const { channel = 'all', keywords = '' } = req.body;
+    const channel = inputString(req.body?.channel, 40) || 'all';
+    const keywords = inputString(req.body?.keywords, 200);
     
     // First, fetch the real-time facts as ground truth
     const realBriefing = await buildRealDailyBriefing(channel as ChannelId, keywords);
@@ -222,6 +246,7 @@ ${realFactsSummary}
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
+        abortSignal: AbortSignal.timeout(60_000),
       },
     });
 
@@ -255,7 +280,11 @@ ${realFactsSummary}
 // 5. API: Deep Dive for a specific news item
 app.post('/api/briefing/deep-dive', async (req: Request, res: Response) => {
   try {
-    const { title, content } = req.body;
+    const title = inputString(req.body?.title, 300);
+    const content = inputString(req.body?.content, 5000);
+    if (!title || !content) {
+      return res.status(400).json({ success: false, error: 'title and content are required.' });
+    }
     const ai = getGeminiClient();
 
     if (!ai) {
@@ -285,6 +314,7 @@ app.post('/api/briefing/deep-dive', async (req: Request, res: Response) => {
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
+        abortSignal: AbortSignal.timeout(60_000),
       },
     });
 
@@ -308,7 +338,9 @@ app.post('/api/briefing/deep-dive', async (req: Request, res: Response) => {
 // 6. API: Bloody Chips Contrarian AI Evaluator
 app.post('/api/bloody-chips/evaluate', async (req: Request, res: Response) => {
   try {
-    const { symbol = 'BTC', currentPrice = '', context = '' } = req.body;
+    const symbol = inputString(req.body?.symbol, 30) || 'BTC';
+    const currentPrice = inputString(req.body?.currentPrice, 40);
+    const context = inputString(req.body?.context, 2000);
     const ai = getGeminiClient();
 
     if (!ai) {
@@ -349,6 +381,7 @@ app.post('/api/bloody-chips/evaluate', async (req: Request, res: Response) => {
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
+        abortSignal: AbortSignal.timeout(60_000),
       },
     });
 
@@ -369,11 +402,32 @@ app.post('/api/bloody-chips/evaluate', async (req: Request, res: Response) => {
   }
 });
 
+// Unknown API routes must answer JSON, not the single-page app HTML.
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ success: false, error: 'Not found' });
+});
+
 // Static assets in production
 app.use(express.static(path.join(__dirname, 'dist')));
 
 app.get('*', (_req: Request, res: Response) => {
   res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+});
+
+// Body-parser failures and route errors answer JSON, never an HTML stack page.
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  if (!err) return next();
+  if (res.headersSent) return next(err);
+  const status = Number(err.status ?? err.statusCode);
+  if (Number.isInteger(status) && status >= 400 && status < 500) {
+    res.status(status === 413 ? 413 : 400).json({
+      success: false,
+      error: status === 413 ? 'Request body is too large.' : 'Malformed JSON request body.',
+    });
+    return;
+  }
+  console.error('Unhandled error while serving a request:', err);
+  res.status(500).json({ success: false, error: 'Internal server error.' });
 });
 
 // If executed directly
